@@ -7,6 +7,9 @@ on:
   # Scheduled trigger - run once daily at 15:55 (UTC)
 #  schedule:
 #    - cron: '55 15 * * *'
+  schedule:
+    # 在每月的 1, 4, 7, 10... 日（即能被 3 整除的日子）的 15:55 UTC 运行
+    - cron: '55 15 */3 * *'
 
 jobs:
   epic-gamer:
