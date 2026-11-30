@@ -4,9 +4,9 @@ on:
   # Manual trigger
   workflow_dispatch:
 
-  # Scheduled trigger - run once daily at 15:55 (UTC)
- schedule:
-   - cron: '55 15 * * *'
+  # Scheduled trigger - run every 3 days at 15:55 (UTC)
+  schedule:
+    - cron: '55 15 */3 * *'
  
 
 jobs:
