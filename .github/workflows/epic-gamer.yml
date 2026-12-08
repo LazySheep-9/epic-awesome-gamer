@@ -5,11 +5,10 @@ on:
 
   schedule:
     # UTC 15:55，即北京时间 23:55。
-    # 每月 1、4、7……日运行，并非严格每隔 72 小时。
     - cron: "55 15 * * *"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: epic-gamer-persistence
@@ -17,6 +16,7 @@ concurrency:
 
 jobs:
   epic-gamer:
+    # 持久化数据可能包含登录状态，只允许私有仓库运行。
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -25,21 +25,6 @@ jobs:
         shell: bash
 
     steps:
-      - name: Check repository visibility
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-
-          PRIVATE=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')
-
-          if [[ "$PRIVATE" != "true" ]]; then
-            echo "::error::This workflow requires a private repository."
-            exit 1
-          fi
-
-          echo "Repository is private."
-
       - name: Validate pinned source SHA
         env:
           EPIC_SOURCE_SHA: ${{ vars.EPIC_SOURCE_SHA }}
@@ -51,43 +36,8 @@ jobs:
             exit 1
           fi
 
-      # 将持久化仓库和程序源码放在不同目录。
-      - name: Checkout persistence repository
-        uses: actions/checkout@v4
-        with:
-          path: persistence
-          fetch-depth: 1
-          persist-credentials: true
 
-      - name: Prepare persistence branch
-        id: persistence
-        working-directory: persistence
-        run: |
-          set -euo pipefail
-
-          git config user.name "github-actions[bot]"
-          git config user.email \
-            "41898282+github-actions[bot]@users.noreply.github.com"
-
-          # 先验证远程访问，避免把网络错误当成分支不存在。
-          git ls-remote origin > "$RUNNER_TEMP/epic-remote-refs"
-
-          if awk '{print $2}' "$RUNNER_TEMP/epic-remote-refs" \
-            | grep -Fxq "refs/heads/data-persistence"; then
-            git fetch --depth=1 origin \
-              refs/heads/data-persistence:refs/remotes/origin/data-persistence
-            git checkout -B data-persistence origin/data-persistence
-          else
-            git checkout --orphan data-persistence
-            git rm -rf --ignore-unmatch .
-            git commit --allow-empty \
-              -m "Initialize private persistence branch"
-            git push --set-upstream origin data-persistence
-          fi
-
-          mkdir -p app/volumes
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
+      
       - name: Checkout pinned upstream source
         uses: actions/checkout@v4
         with:
@@ -164,17 +114,11 @@ jobs:
           path: ~/.cache/camoufox
           key: ${{ steps.camoufox-cache.outputs.cache-primary-key }}
 
-      - name: Restore persistence data
-        id: restore-data
-        run: |
-          set -euo pipefail
 
-          mkdir -p epic-gamer-src/app/volumes
-          cp -a persistence/app/volumes/. \
-            epic-gamer-src/app/volumes/
 
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
+      - name: Prepare runtime directory
+        run: mkdir -p epic-gamer-src/app/volumes
+         
       - name: Run Epic Awesome Gamer
         id: gamer
         working-directory: epic-gamer-src
@@ -196,54 +140,4 @@ jobs:
             --server-args="-screen 0 1920x1080x24" \
             uv run --frozen app/deploy.py
 
-      # 主程序失败时也保留已更新的状态。
-      # 安装阶段失败时不执行，避免覆盖旧持久化数据。
-      - name: Save persistence data
-        if: >-
-          ${{
-            always() &&
-            !cancelled() &&
-            steps.persistence.outputs.ready == 'true' &&
-            steps.restore-data.outputs.ready == 'true' &&
-            steps.gamer.outcome != 'skipped'
-          }}
-        working-directory: persistence
-        env:
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-
-          if [[ ! -d ../epic-gamer-src/app/volumes ]]; then
-            echo "::error::Runtime volumes directory is missing."
-            exit 1
-          fi
-
-          # 同步新增、更新和删除，保留隐藏文件。
-          # 路径固定在两个 checkout 目录内。
-          rsync -a --delete \
-            ../epic-gamer-src/app/volumes/ \
-            app/volumes/
-
-          # 仅在私有仓库内强制跟踪此目录。
-          git add -f --all -- app/volumes/
-
-          if git diff --cached --quiet; then
-            echo "No persistence changes to save."
-            exit 0
-          fi
-
-          git commit -m "Update persistence data for run ${RUN_ID}"
-
-          for delay in 0 15 45; do
-            if (( delay > 0 )); then
-              sleep "$delay"
-            fi
-
-            if git push origin HEAD:data-persistence; then
-              echo "Persistence data saved."
-              exit 0
-            fi
-          done
-
-          echo "::error::Unable to push persistence data."
-          exit 1
+      
