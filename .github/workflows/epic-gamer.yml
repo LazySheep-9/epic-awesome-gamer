@@ -6,7 +6,7 @@ on:
   schedule:
     # UTC 15:55，即北京时间 23:55。
     # 每月 1、4、7……日运行，并非严格每隔 72 小时。
-    - cron: "55 15 */3 * *"
+    - cron: "55 15 * * *"
 
 permissions:
   contents: write
