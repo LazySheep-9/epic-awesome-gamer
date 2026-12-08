@@ -17,8 +17,6 @@ concurrency:
 
 jobs:
   epic-gamer:
-    # 持久化数据可能包含登录状态，只允许私有仓库运行。
-    if: github.event.repository.private == true
     runs-on: ubuntu-24.04
     timeout-minutes: 40
 
@@ -27,6 +25,21 @@ jobs:
         shell: bash
 
     steps:
+      - name: Check repository visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          PRIVATE=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.private')
+
+          if [[ "$PRIVATE" != "true" ]]; then
+            echo "::error::This workflow requires a private repository."
+            exit 1
+          fi
+
+          echo "Repository is private."
+
       - name: Validate pinned source SHA
         env:
           EPIC_SOURCE_SHA: ${{ vars.EPIC_SOURCE_SHA }}
